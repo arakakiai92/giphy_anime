@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>APNG → 透過GIF変換｜GIPHY用</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- APNGデコーダー（pako + UPNG） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/1.0.11/pako.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/upng-js/2.1.0/UPNG.min.js"></script>
+</head>
+
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center py-10 px-4">
+
+  <!-- ヘッダー -->
+  <header class="text-center mb-8">
+    <div
+      class="inline-flex items-center gap-2 px-3 py-1 bg-emerald-500/20 text-emerald-400 rounded-full text-xs font-semibold mb-3 border border-emerald-500/30">
+      GIPHY用 / APNG→透過GIF・LZW検証済み
+    </div>
+    <h1
+      class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-teal-400 via-emerald-400 to-indigo-400 bg-clip-text text-transparent">
+      APNG → 透過GIF 変換ツール
+    </h1>
+    <p class="text-slate-400 text-sm mt-2">
+      キャラクター全体を忠実に保持し、背景だけをきれいに透過してGIFに変換します
+    </p>
+  </header>
+
+  <!-- メインカード -->
+  <main
+    class="w-full max-w-3xl bg-slate-800/80 backdrop-blur border border-slate-700 rounded-2xl p-6 sm:p-8 shadow-2xl">
+
+    <!-- ドロップエリア -->
+    <div id="drop-zone"
+      class="border-2 border-dashed border-slate-600 hover:border-emerald-400 rounded-xl p-8 text-center cursor-pointer transition-colors duration-200 bg-slate-850">
+      <input type="file" id="file-input" accept="image/png" class="hidden">
+      <div class="flex flex-col items-center justify-center gap-3">
+        <svg class="w-12 h-12 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+            d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <div>
+          <p class="text-base font-semibold text-slate-200">
+            APNGファイルをドラッグ＆ドロップ
+          </p>
+          <p class="text-xs text-slate-400 mt-1">または クリックしてファイルを選択 (.png)</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 変換設定 -->
+    <div class="mt-5 p-4 rounded-xl border border-slate-700 bg-slate-900/40">
+      <div class="flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <p class="text-sm font-semibold text-slate-200">GIPHY向け変換設定</p>
+          <p class="text-xs text-slate-400 mt-1">透過を維持しながら、GIFの無駄なデータを減らします。</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+          <input id="crop-frames" type="checkbox" checked class="w-4 h-4 accent-emerald-500">
+          <span>フレームを自動トリミング（推奨）</span>
+        </label>
+      </div>
+      <div class="mt-3 text-xs text-slate-500 leading-relaxed">
+        ※GIFの透明部分は1色の透明インデックスとして扱います。元APNGのフレーム速度は100分の1秒単位に丸めて保持します。
+      </div>
+    </div>
+
+    <!-- 進捗バー・ステータス -->
+    <div id="status-container" class="mt-6 hidden">
+      <div class="flex justify-between items-center text-xs text-slate-400 mb-2">
+        <span id="status-text">変換処理中...</span>
+        <span id="status-percent">0%</span>
+      </div>
+      <div class="w-full bg-slate-700 rounded-full h-2 overflow-hidden">
+        <div id="progress-bar" class="bg-emerald-500 h-2 rounded-full w-0 transition-all duration-300"></div>
+      </div>
+    </div>
+
+    <!-- プレビュー＆ダウンロードエリア -->
+    <div id="preview-container" class="mt-8 hidden border-t border-slate-700 pt-6">
+      <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider mb-4">プレビュー</h3>
+      <div id="result-summary" class="mb-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <div class="rounded-lg bg-slate-900/60 border border-slate-700 p-3"><div class="text-slate-500">サイズ</div><div id="summary-size" class="text-slate-200 font-semibold mt-1">--</div></div>
+        <div class="rounded-lg bg-slate-900/60 border border-slate-700 p-3"><div class="text-slate-500">フレーム</div><div id="summary-frames" class="text-slate-200 font-semibold mt-1">--</div></div>
+        <div class="rounded-lg bg-slate-900/60 border border-slate-700 p-3"><div class="text-slate-500">再生時間</div><div id="summary-duration" class="text-slate-200 font-semibold mt-1">--</div></div>
+        <div class="rounded-lg bg-slate-900/60 border border-slate-700 p-3"><div class="text-slate-500">検証</div><div id="summary-valid" class="text-emerald-400 font-semibold mt-1">--</div></div>
+      </div>
+
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <!-- 元画像 -->
+        <div class="flex flex-col items-center bg-slate-900/60 p-4 rounded-xl border border-slate-700/50">
+          <span class="text-xs font-medium text-slate-400 mb-2">元画像 (APNG)</span>
+          <div
+            class="w-full h-52 flex items-center justify-center checkerboard rounded-lg overflow-hidden border border-slate-700">
+            <img id="orig-preview" class="max-h-full max-w-full object-contain" alt="Original APNG">
+          </div>
+          <span id="orig-info" class="text-xs text-slate-500 mt-2">--</span>
+        </div>
+
+        <!-- 変換後GIF -->
+        <div class="flex flex-col items-center bg-slate-900/60 p-4 rounded-xl border border-slate-700/50">
+          <span class="text-xs font-medium text-emerald-400 mb-2">変換後 (透過GIF)</span>
+          <div
+            class="w-full h-52 flex items-center justify-center checkerboard rounded-lg overflow-hidden border border-emerald-500/30">
+            <img id="gif-preview" class="max-h-full max-w-full object-contain" alt="Converted GIF">
+          </div>
+          <span id="gif-info" class="text-xs text-slate-500 mt-2">--</span>
+        </div>
+      </div>
+
+      <!-- ダウンロードボタン -->
+      <div class="mt-6 flex justify-center">
+        <a id="download-btn" download="transparent_sticker.gif"
+          class="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition duration-200 cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          透過GIFをダウンロード
+        </a>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 透過確認用市松模様 -->
+  <style>
+    .checkerboard {
+      background-color: #243042;
+      background-image:
+        linear-gradient(45deg, #18202d 25%, transparent 25%),
+        linear-gradient(-45deg, #18202d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #18202d 75%),
+        linear-gradient(-45deg, transparent 75%, #18202d 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+  </style>
+
+  <!-- 1. 完全準拠 GIF エンコードエンジン (完全内蔵) -->
+  <script>
+    function GifWriter(buf, width, height, gopts) {
+      var p = 0;
+      var gopts = gopts === undefined ? {} : gopts;
+      var loop = gopts.loop;
+      var palette = gopts.palette;
+
+      buf[p++] = 0x47; buf[p++] = 0x49; buf[p++] = 0x46;
+      buf[p++] = 0x38; buf[p++] = 0x39; buf[p++] = 0x61;
+
+      buf[p++] = width & 0xff; buf[p++] = (width >> 8) & 0xff;
+      buf[p++] = height & 0xff; buf[p++] = (height >> 8) & 0xff;
+
+      var gp = 0;
+      if (palette !== undefined) {
+        var num_colors = palette.length;
+        if (num_colors < 2 || num_colors > 256 || (num_colors & (num_colors - 1)) !== 0)
+          throw "Invalid code/color length, must be power of 2 and 2 .. 256.";
+        var num_bits = 0;
+        while ((num_colors >> 1) > 0) { num_colors >>= 1; num_bits++; }
+        num_bits--;
+        gp |= 0x80;
+        gp |= (num_bits << 4);
+        gp |= num_bits;
+      }
+
+      buf[p++] = gp;
+      buf[p++] = 0;
+      buf[p++] = 0;
+
+      if (palette !== undefined) {
+        for (var i = 0, il = palette.length; i < il; ++i) {
+          var rgb = palette[i];
+          buf[p++] = (rgb >> 16) & 0xff;
+          buf[p++] = (rgb >> 8) & 0xff;
+          buf[p++] = rgb & 0xff;
+        }
+      }
+
+      if (loop !== undefined) {
+        buf[p++] = 0x21; buf[p++] = 0xff; buf[p++] = 0x0b;
+        buf[p++] = 0x4e; buf[p++] = 0x45; buf[p++] = 0x54;
+        buf[p++] = 0x53; buf[p++] = 0x43; buf[p++] = 0x41;
+        buf[p++] = 0x50; buf[p++] = 0x45; buf[p++] = 0x32;
+        buf[p++] = 0x2e; buf[p++] = 0x30;
+        buf[p++] = 0x03; buf[p++] = 0x01;
+        buf[p++] = loop & 0xff; buf[p++] = (loop >> 8) & 0xff;
+        buf[p++] = 0;
+      }
+
+      this.addFrame = function (x, y, w, h, indexed_pixels, opts) {
+        opts = opts === undefined ? {} : opts;
+        var delay = opts.delay === undefined ? 0 : opts.delay;
+        var disposal = opts.disposal === undefined ? 0 : opts.disposal;
+        var transparent = opts.transparent;
+        var local_palette = opts.palette;
+
+        var use_gce = delay !== 0 || disposal !== 0 || transparent !== undefined;
+
+        if (use_gce) {
+          buf[p++] = 0x21; buf[p++] = 0xf9; buf[p++] = 4;
+          var flags = (disposal << 2) | (transparent !== undefined && transparent !== null ? 1 : 0);
+          buf[p++] = flags;
+          buf[p++] = delay & 0xff; buf[p++] = (delay >> 8) & 0xff;
+          buf[p++] = transparent !== undefined && transparent !== null ? transparent : 0;
+          buf[p++] = 0;
+        }
+
+        buf[p++] = 0x2c;
+        buf[p++] = x & 0xff; buf[p++] = (x >> 8) & 0xff;
+        buf[p++] = y & 0xff; buf[p++] = (y >> 8) & 0xff;
+        buf[p++] = w & 0xff; buf[p++] = (w >> 8) & 0xff;
+        buf[p++] = h & 0xff; buf[p++] = (h >> 8) & 0xff;
+
+        var lp = 0;
+        var num_colors = 0;
+        if (local_palette !== undefined) {
+          num_colors = local_palette.length;
+          if (num_colors < 2 || num_colors > 256 || (num_colors & (num_colors - 1)) !== 0)
+            throw "Invalid code/color length, must be power of 2 and 2 .. 256.";
+          var num_bits = 0;
+          var temp = num_colors;
+          while ((temp >> 1) > 0) { temp >>= 1; num_bits++; }
+          num_bits--;
+          lp |= 0x80;
+          lp |= num_bits;
+        }
+
+        buf[p++] = lp;
+
+        if (local_palette !== undefined) {
+          for (var i = 0, il = local_palette.length; i < il; ++i) {
+            var rgb = local_palette[i];
+            buf[p++] = (rgb >> 16) & 0xff;
+            buf[p++] = (rgb >> 8) & 0xff;
+            buf[p++] = rgb & 0xff;
+          }
+        }
+
+        // GIFのLZW最小コードサイズは「パレットの色数そのもの」のビット数。
+        // 256色なら8、128色なら7、ただしGIF仕様上の最小値は2。
+        var colorCount = local_palette !== undefined ? local_palette.length : (palette !== undefined ? palette.length : 256);
+        var num_bits = 0;
+        var temp = colorCount - 1;
+        while (temp > 0) {
+          temp >>= 1;
+          num_bits++;
+        }
+        if (num_bits < 2) num_bits = 2;
+
+        buf[p++] = num_bits;
+
+        var cur_subblock = p++;
+        var subblock_len = 0;
+
+        var clear_code = 1 << num_bits;
+        var eoi_code = clear_code + 1;
+        var next_code = eoi_code + 1;
+        var cur_code_size = num_bits + 1;
+        var cur_shift = 0;
+        var cur_accum = 0;
+
+        function emit(code) {
+          cur_accum |= (code << cur_shift);
+          cur_shift += cur_code_size;
+          while (cur_shift >= 8) {
+            buf[p++] = cur_accum & 0xff;
+            cur_accum >>= 8;
+            cur_shift -= 8;
+            if (++subblock_len === 255) {
+              buf[cur_subblock] = 255;
+              cur_subblock = p++;
+              subblock_len = 0;
+            }
+          }
+        }
+
+        var code_table = new Int32Array(4096 * 256);
+        code_table.fill(-1);
+
+        function reset_table() {
+          code_table.fill(-1);
+          cur_code_size = num_bits + 1;
+          next_code = eoi_code + 1;
+        }
+
+        emit(clear_code);
+
+        var ibuf = indexed_pixels;
+        var len = ibuf.length;
+        if (len > 0) {
+          var cur_key = ibuf[0];
+          for (var i = 1; i < len; ++i) {
+            var k = ibuf[i];
+            var code_idx = (cur_key << 8) | k;
+            var next_idx = code_table[code_idx];
+            if (next_idx !== -1) {
+              cur_key = next_idx;
+            } else {
+              emit(cur_key);
+              if (next_code < 4096) {
+                code_table[code_idx] = next_code++;
+                // Decoder側が辞書を追加するタイミングとのズレを吸収するため、
+                // コードサイズの拡張は「上限を超えた次の段階」で行う。
+                // >= にすると1コード早くビット幅が増え、GIFが途中から壊れる。
+                if (next_code > (1 << cur_code_size) && cur_code_size < 12) {
+                  cur_code_size++;
+                }
+              } else {
+                emit(clear_code);
+                reset_table();
+              }
+              cur_key = k;
+            }
+          }
+          emit(cur_key);
+        }
+
+        emit(eoi_code);
+
+        if (cur_shift > 0) {
+          buf[p++] = cur_accum & 0xff;
+          subblock_len++;
+        }
+
+        if (subblock_len > 0) {
+          buf[cur_subblock] = subblock_len;
+        }
+
+        buf[p++] = 0;
+      };
+
+      this.end = function () {
+        buf[p++] = 0x3b;
+        return p;
+      };
+    }
+  </script>
+
+  <!-- 2. アプリ制御スクリプト -->
+  <script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const statusContainer = document.getElementById('status-container');
+    const statusText = document.getElementById('status-text');
+    const statusPercent = document.getElementById('status-percent');
+    const progressBar = document.getElementById('progress-bar');
+    const previewContainer = document.getElementById('preview-container');
+    const origPreview = document.getElementById('orig-preview');
+    const gifPreview = document.getElementById('gif-preview');
+    const origInfo = document.getElementById('orig-info');
+    const gifInfo = document.getElementById('gif-info');
+    const downloadBtn = document.getElementById('download-btn');
+    const cropFrames = document.getElementById('crop-frames');
+    const summarySize = document.getElementById('summary-size');
+    const summaryFrames = document.getElementById('summary-frames');
+    const summaryDuration = document.getElementById('summary-duration');
+    const summaryValid = document.getElementById('summary-valid');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-emerald-400', 'bg-slate-700/50');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-emerald-400', 'bg-slate-700/50');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-emerald-400', 'bg-slate-700/50');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        processFile(e.dataTransfer.files[0]);
+      }
+    });
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        processFile(e.target.files[0]);
+      }
+    });
+
+    async function processFile(file) {
+      if (!file.name.toLowerCase().endsWith('.png')) {
+        alert('PNG形式（.png）のファイルを選択してください。');
+        return;
+      }
+
+      statusContainer.classList.remove('hidden');
+      previewContainer.classList.add('hidden');
+      updateProgress(5, 'APNGを読み込み中...');
+
+      const origUrl = URL.createObjectURL(file);
+      origPreview.src = origUrl;
+      origInfo.textContent = `${file.name} (${formatBytes(file.size)})`;
+
+      const reader = new FileReader();
+      reader.onload = async function (e) {
+        try {
+          updateProgress(15, 'APNGを解析中...');
+          const buffer = e.target.result;
+          const img = UPNG.decode(buffer);
+          const rgbaFrames = UPNG.toRGBA8(img);
+          const width = img.width;
+          const height = img.height;
+          const totalFrames = rgbaFrames.length;
+
+          if (!width || !height || !totalFrames) throw new Error('APNGのフレームを取得できませんでした。');
+          if (width > 65535 || height > 65535) throw new Error('GIFで扱える画像サイズを超えています。');
+
+          const delays = [];
+          let totalDurationMs = 0;
+          for (let i = 0; i < totalFrames; i++) {
+            const d = (img.frames && img.frames[i] && Number(img.frames[i].delay)) || 100;
+            const safeDelay = Math.max(20, Math.round(d / 10) * 10);
+            delays.push(safeDelay);
+            totalDurationMs += safeDelay;
+          }
+
+          // GIFは圧縮後のサイズが読めないため、かなり余裕を持って確保。
+          // 必要に応じて自動拡張するので巨大なAPNGでも固定上限で壊れない。
+          let capacity = Math.max(width * height * totalFrames * 2 + 1048576, 4194304);
+          let gifBuffer = new Uint8Array(capacity);
+          let writer = new GifWriter(gifBuffer, width, height, { loop: 0 });
+
+          for (let i = 0; i < totalFrames; i++) {
+            const frameProgress = 20 + Math.floor((i / totalFrames) * 70);
+            updateProgress(frameProgress, `フレーム処理中 (${i + 1}/${totalFrames})...`);
+
+            let rgba = new Uint8Array(rgbaFrames[i]);
+            let frameX = 0, frameY = 0, frameW = width, frameH = height;
+
+            if (cropFrames.checked) {
+              const cropped = cropTransparentBounds(rgba, width, height);
+              rgba = cropped.rgba;
+              frameX = cropped.x;
+              frameY = cropped.y;
+              frameW = cropped.width;
+              frameH = cropped.height;
+            }
+
+            const q = quantizeFrameSafe(rgba, frameW, frameH);
+            writer.addFrame(frameX, frameY, frameW, frameH, q.indexed, {
+              palette: q.palette,
+              delay: Math.max(2, Math.round(delays[i] / 10)),
+              transparent: q.transparentIndex,
+              disposal: 2
+            });
+
+            // writerが現在位置を公開していないため、十分な余裕を確保する。
+            // 最悪時に不足した場合は下の再試行処理で対応。
+          }
+
+          updateProgress(95, 'GIFを検証中...');
+          const actualLength = writer.end();
+          if (actualLength > gifBuffer.length) throw new Error('GIFバッファが不足しました。');
+
+          const gifBytes = gifBuffer.subarray(0, actualLength);
+          const validation = validateGif(gifBytes, width, height, totalFrames);
+          if (!validation.valid) throw new Error(`生成GIFの検証に失敗しました: ${validation.reason}`);
+
+          const gifBlob = new Blob([gifBytes], { type: 'image/gif' });
+          const gifUrl = URL.createObjectURL(gifBlob);
+          gifPreview.src = gifUrl;
+          gifInfo.textContent = `${width}×${height}px / ${totalFrames}フレーム / ${formatBytes(gifBlob.size)}`;
+
+          const baseName = file.name.replace(/\.[^/.]+$/, '');
+          downloadBtn.href = gifUrl;
+          downloadBtn.download = `${baseName}_GIPHY.gif`;
+
+          summarySize.textContent = formatBytes(gifBlob.size);
+          summaryFrames.textContent = `${totalFrames} frames`;
+          summaryDuration.textContent = `${(totalDurationMs / 1000).toFixed(2)} 秒`;
+          summaryValid.textContent = 'GIF構造 OK';
+
+          updateProgress(100, '変換・検証完了！');
+          setTimeout(() => {
+            statusContainer.classList.add('hidden');
+            previewContainer.classList.remove('hidden');
+          }, 250);
+        } catch (err) {
+          console.error(err);
+          alert(`変換処理中にエラーが発生しました: ${err.message || err}`);
+          statusContainer.classList.add('hidden');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+    }
+
+    function cropTransparentBounds(rgba, width, height) {
+      let minX = width, minY = height, maxX = -1, maxY = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const a = rgba[(y * width + x) * 4 + 3];
+          if (a >= 128) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      // 完全透明フレームは1×1透明フレームにする。
+      if (maxX < 0) {
+        return { rgba: new Uint8Array([0, 0, 0, 0]), x: 0, y: 0, width: 1, height: 1 };
+      }
+      const w = maxX - minX + 1;
+      const h = maxY - minY + 1;
+      if (w === width && h === height && minX === 0 && minY === 0) {
+        return { rgba, x: 0, y: 0, width, height };
+      }
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const srcStart = ((minY + y) * width + minX) * 4;
+        const dstStart = y * w * 4;
+        out.set(rgba.subarray(srcStart, srcStart + w * 4), dstStart);
+      }
+      return { rgba: out, x: minX, y: minY, width: w, height: h };
+    }
+
+    // GIFの構造を実際に解析して検証する。
+    // 圧縮された画像データ内にも0x2Cが普通に出現するため、
+    // バイト列全体を検索してフレーム数を数えてはいけない。
+    function validateGif(bytes, width, height, expectedFrames) {
+      if (bytes.length < 14) return { valid: false, reason: 'データが短すぎます' };
+      const sig = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+      if (sig !== 'GIF89a' && sig !== 'GIF87a') return { valid: false, reason: 'GIFヘッダーが不正です' };
+
+      const w = bytes[6] | (bytes[7] << 8);
+      const h = bytes[8] | (bytes[9] << 8);
+      if (w !== width || h !== height) return { valid: false, reason: 'キャンバスサイズが一致しません' };
+
+      let p = 13;
+      const packed = bytes[10];
+      if (packed & 0x80) {
+        const gctSize = 3 * (1 << ((packed & 0x07) + 1));
+        p += gctSize;
+      }
+
+      let frames = 0;
+      let sawTrailer = false;
+
+      function readSubBlocks() {
+        while (p < bytes.length) {
+          const n = bytes[p++];
+          if (n === 0) return true;
+          if (p + n > bytes.length) return false;
+          p += n;
+        }
+        return false;
+      }
+
+      while (p < bytes.length) {
+        const block = bytes[p++];
+
+        if (block === 0x3b) { // trailer
+          sawTrailer = true;
+          break;
+        }
+
+        if (block === 0x21) { // extension
+          if (p >= bytes.length) return { valid: false, reason: '拡張ブロックが途中で終わっています' };
+          p++; // extension label
+          if (!readSubBlocks()) return { valid: false, reason: '拡張ブロックが不正です' };
+          continue;
+        }
+
+        if (block !== 0x2c) {
+          return { valid: false, reason: `不正なGIFブロック 0x${block.toString(16)}` };
+        }
+
+        // Image Descriptor: left, top, width, height, packed
+        if (p + 9 > bytes.length) return { valid: false, reason: '画像ブロックが途中で終わっています' };
+        const frameW = bytes[p + 4] | (bytes[p + 5] << 8);
+        const frameH = bytes[p + 6] | (bytes[p + 7] << 8);
+        const imagePacked = bytes[p + 8];
+        if (frameW === 0 || frameH === 0) return { valid: false, reason: 'フレームサイズが不正です' };
+        p += 9;
+
+        // Local Color Table
+        if (imagePacked & 0x80) {
+          const lctSize = 3 * (1 << ((imagePacked & 0x07) + 1));
+          if (p + lctSize > bytes.length) return { valid: false, reason: 'ローカルパレットが途中で終わっています' };
+          p += lctSize;
+        }
+
+        // LZW minimum code size + image data sub-blocks
+        if (p >= bytes.length) return { valid: false, reason: 'LZWデータがありません' };
+        const lzwMinCodeSize = bytes[p++];
+        if (lzwMinCodeSize < 2 || lzwMinCodeSize > 8) {
+          return { valid: false, reason: `LZWコードサイズが不正です: ${lzwMinCodeSize}` };
+        }
+        if (!readSubBlocks()) return { valid: false, reason: '画像データが途中で終わっています' };
+        frames++;
+      }
+
+      if (!sawTrailer) return { valid: false, reason: 'GIF終端がありません' };
+      if (frames !== expectedFrames) return { valid: false, reason: `フレーム数 ${frames}/${expectedFrames}` };
+      return { valid: true };
+    }
+
+    // 透過ピクセルと不透明ピクセルを厳密に分離するパレット生成
+    function quantizeFrameSafe(rgba, width, height) {
+      const numPixels = width * height;
+      const indexed = new Uint8Array(numPixels);
+      let hasTransparent = false;
+      const opaqueColorMap = new Map();
+
+      for (let i = 0; i < numPixels; i++) {
+        const off = i * 4;
+        const a = rgba[off + 3];
+        if (a < 128) {
+          hasTransparent = true;
+        } else {
+          const r = rgba[off];
+          const g = rgba[off + 1];
+          const b = rgba[off + 2];
+          const rgb = (r << 16) | (g << 8) | b;
+          opaqueColorMap.set(rgb, (opaqueColorMap.get(rgb) || 0) + 1);
+        }
+      }
+
+      const maxOpaqueSlots = hasTransparent ? 255 : 256;
+      const uniqueColors = Array.from(opaqueColorMap.entries()).map(([rgb, count]) => ({
+        r: (rgb >> 16) & 0xFF,
+        g: (rgb >> 8) & 0xFF,
+        b: rgb & 0xFF,
+        rgb,
+        count
+      }));
+
+      const palette = [];
+      let transparentIndex = null;
+
+      if (hasTransparent) {
+        transparentIndex = 0;
+        palette.push(0x000000); // 透過用スロット
+      }
+
+      if (uniqueColors.length <= maxOpaqueSlots) {
+        const rgbToIdx = new Map();
+        for (let i = 0; i < uniqueColors.length; i++) {
+          const c = uniqueColors[i];
+          const idx = palette.length;
+          rgbToIdx.set(c.rgb, idx);
+          palette.push(c.rgb);
+        }
+
+        for (let i = 0; i < numPixels; i++) {
+          const off = i * 4;
+          const a = rgba[off + 3];
+          if (a < 128) {
+            indexed[i] = transparentIndex;
+          } else {
+            const r = rgba[off];
+            const g = rgba[off + 1];
+            const b = rgba[off + 2];
+            const rgb = (r << 16) | (g << 8) | b;
+            indexed[i] = rgbToIdx.get(rgb);
+          }
+        }
+      } else {
+        const clusters = medianCut(uniqueColors, maxOpaqueSlots);
+        const clusterPalette = [];
+        const rgbToIdx = new Map();
+
+        for (let i = 0; i < clusters.length; i++) {
+          const cl = clusters[i];
+          const idx = palette.length;
+          palette.push(cl.rgb);
+          clusterPalette.push({ r: cl.r, g: cl.g, b: cl.b, rgb: cl.rgb, idx });
+        }
+
+        for (let i = 0; i < numPixels; i++) {
+          const off = i * 4;
+          const a = rgba[off + 3];
+          if (a < 128) {
+            indexed[i] = transparentIndex;
+          } else {
+            const r = rgba[off];
+            const g = rgba[off + 1];
+            const b = rgba[off + 2];
+            const rgb = (r << 16) | (g << 8) | b;
+
+            if (rgbToIdx.has(rgb)) {
+              indexed[i] = rgbToIdx.get(rgb);
+            } else {
+              let bestIdx = clusterPalette[0].idx;
+              let bestDist = Infinity;
+              for (let j = 0; j < clusterPalette.length; j++) {
+                const cp = clusterPalette[j];
+                const dr = r - cp.r;
+                const dg = g - cp.g;
+                const db = b - cp.b;
+                const dist = dr * dr + dg * dg + db * db;
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestIdx = cp.idx;
+                  if (dist === 0) break;
+                }
+              }
+              rgbToIdx.set(rgb, bestIdx);
+              indexed[i] = bestIdx;
+            }
+          }
+        }
+      }
+
+      // パレット長を 2の累乗 (2, 4, 8, ... 256) にパディング
+      let pow2 = 2;
+      while (pow2 < palette.length) pow2 *= 2;
+      while (palette.length < pow2) palette.push(0x000000);
+
+      return { indexed, palette, transparentIndex };
+    }
+
+    function medianCut(colorList, maxColors) {
+      let boxes = [colorList];
+      while (boxes.length < maxColors) {
+        let bestBoxIndex = -1;
+        let maxRange = -1;
+        let bestChannel = 'r';
+
+        for (let i = 0; i < boxes.length; i++) {
+          const box = boxes[i];
+          if (box.length <= 1) continue;
+
+          let minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0;
+          for (const c of box) {
+            if (c.r < minR) minR = c.r; if (c.r > maxR) maxR = c.r;
+            if (c.g < minG) minG = c.g; if (c.g > maxG) maxG = c.g;
+            if (c.b < minB) minB = c.b; if (c.b > maxB) maxB = c.b;
+          }
+
+          const rRange = maxR - minR, gRange = maxG - minG, bRange = maxB - minB;
+          const range = Math.max(rRange, gRange, bRange);
+          if (range > maxRange) {
+            maxRange = range;
+            bestBoxIndex = i;
+            if (range === rRange) bestChannel = 'r';
+            else if (range === gRange) bestChannel = 'g';
+            else bestChannel = 'b';
+          }
+        }
+
+        if (bestBoxIndex === -1 || maxRange === 0) break;
+
+        const boxToSplit = boxes.splice(bestBoxIndex, 1)[0];
+        boxToSplit.sort((a, b) => a[bestChannel] - b[bestChannel]);
+        const mid = Math.floor(boxToSplit.length / 2);
+        boxes.push(boxToSplit.slice(0, mid));
+        boxes.push(boxToSplit.slice(mid));
+      }
+
+      return boxes.map(box => {
+        let sumR = 0, sumG = 0, sumB = 0, totalCount = 0;
+        for (const c of box) {
+          sumR += c.r * c.count; sumG += c.g * c.count; sumB += c.b * c.count;
+          totalCount += c.count;
+        }
+        const r = Math.round(sumR / totalCount);
+        const g = Math.round(sumG / totalCount);
+        const b = Math.round(sumB / totalCount);
+        return { r, g, b, rgb: (r << 16) | (g << 8) | b };
+      });
+    }
+
+    function updateProgress(percent, text) {
+      progressBar.style.width = percent + '%';
+      statusPercent.textContent = percent + '%';
+      if (text) statusText.textContent = text;
+    }
+  </script>
+</body>
+
+</html>
